@@ -854,8 +854,9 @@ function netConnect() {
     net.onopen = netState;
     net.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch (err) { return; }
+      if (!m) return;
       if (m.t === 'bye') { retired = true; joinUrl = ''; }
-      else if (m.t === 'seats') m.s.forEach((v, i) => { if (i >= MAXP) return; seats[i] = !!v; if (!v) pad[i].l = pad[i].r = pad[i].c = 0; pad[i].aim = null; });
+      else if (m.t === 'seats') m.s.forEach((v, i) => { if (i >= MAXP) return; seats[i] = !!v; if (!v) { pad[i].l = pad[i].r = pad[i].c = 0; pad[i].aim = null; } });
       else if (m.t === 'in' && pad[m.p]) {
         const o = pad[m.p];
         if (state === 'title') { if (m.l && !o.l) pickMode(0); if (m.r && !o.r) pickMode(1); }
