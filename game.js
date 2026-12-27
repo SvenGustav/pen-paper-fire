@@ -9,8 +9,6 @@ const PAPER = { x: 84, y: 96, w: 1160, h: 672 };   // the playing box, drawn on 
 const BAND = 5;            // cells: a cut this close to an edge tears through
 const SPEED0 = 106, SPEED_MAX = 184, SPEED_RAMP = 1.17, TURN = 2.79;
 const RULER_TIME = 7;       // seconds the other player is stuck drawing straight lines and corners
-const SNIP_TIME = 4.5;      // seconds of cutting one pair of scissors gives
-const TEAR = 90;           // px: how far a cut's end will rip to reach an edge
 const METER_MAX = 1.4, METER_REGEN = 0.28;   // seconds of air time, and how fast it comes back
 const FIRE_R = 135, F_WARN = 1.3, F_GROW = 2.4, F_HOLD = 1.6, F_OUT = 0.7, PILL_R = 18;
 const WIN = 5;
@@ -93,7 +91,7 @@ function updateAudio(dt) {
   const quiet = players.length > 2 ? 0.7 : 1;
   ALL.forEach((p) => {
     const i = INSTRUMENTS[p.id][2] === 1 || INSTRUMENTS[p.id][2] === 3 ? 1 : 0;      // scratchy or smooth
-    const L = loops.draw[p.id], on = live && players.includes(p) && p.alive && !p.cutting && !(p.snip > 0);
+    const L = loops.draw[p.id], on = live && players.includes(p) && p.alive && !p.cutting;
     const grit = i ? 0.55 + 0.45 * Math.abs(vnoise(7, clock * 21)) : 0.85 + 0.15 * vnoise(3, clock * 6);      // pencil stutters, pen glides
     L.g.gain.setTargetAtTime(on ? (i ? 0.075 : 0.05) * grit * quiet : 0, now, 0.035);
     L.f.frequency.setTargetAtTime(L.base * (1 + 0.18 * vnoise(11 + p.id, clock * 4)), now, 0.06);
@@ -116,7 +114,6 @@ const sfx = {
   hop: () => { tone(300, 0.13, 0.09, 0, 'sine', 1.7); },
   strike: () => { noise(0.1, 2600, 6500, 2, 0.16); },
   whoosh: () => { noise(1.1, 260, 1500, 0.7, 0.24, 'lowpass'); },
-  rip: () => { noise(0.14, 1500, 3800, 1.2, 0.14); },
   ruler: () => { tone(880, 0.07, 0.12, 0, 'square'); tone(660, 0.09, 0.12, 0.09, 'square'); noise(0.05, 3000, 1800, 3, 0.1); },
   tick: () => { noise(0.03, 3000, 2000, 4, 0.07); },
   go: () => { noise(0.05, 4200, 2600, 3, 0.1); },
@@ -209,11 +206,6 @@ function checkPieces() {
       if (qt > keepSize) { keepSize = qt; keep = n; }
     }
     if (n <= 1) break;
-    // whoever holds the scissors keeps the ground directly under the blades
-    for (const p of players) if (p.alive && (p.snip > 0 || time - p.cutEndT < 0.12)) {
-      const gx = p.x / CELL | 0, gy = p.y / CELL | 0;
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const j = (gy + dy) * GW + gx + dx; if (paper[j] && !label[j]) label[j] = keep; }
-    }
     // the cut line itself stays with the big sheet, so you can stand on your own cut
     const stay = [];
     for (let i = 0; i < N; i++) if (paper[i] && cut[i] && !label[i]) for (let k = 0; k < 8; k++) if (label[i + NB8[k]] === keep) { stay.push(i); break; }
@@ -267,7 +259,7 @@ function spawn() {
       p.a = Math.atan2(PAPER.y + PAPER.h / 2 - p.y, PAPER.x + PAPER.w / 2 - p.x) + (Math.random() - 0.5) * 1.2;
     }
     p.alive = true; p.cutting = false; p.needRelease = false; p.meter = METER_MAX; p.dist = Math.random() * 500;
-    p.last = [[], [], []]; p.slitLast = null; p.deadT = 0; p.death = null; p.snipT = 0; p.cutEndT = -9; p.snip = 0; p.ruler = 0; p.rulerCd = 0; p.wasL = p.wasR = false;
+    p.last = [[], [], []]; p.deadT = 0; p.death = null; p.ruler = 0; p.rulerCd = 0; p.wasL = p.wasR = false;
   });
 }
 function startRound() { players = ALL.filter((p, i) => i < 2 || seats[i]); snipEv = null; pill = null; fire = null; pillT = 4.5; freshPaper(); spawn(); time = 0; state = 'ready'; stateT = 0; roundMsg = null; lastCount = -1; newBest = false; }
@@ -348,30 +340,6 @@ function drawInk(p, x, y) {       // not a plotted curve: the hand drifts, press
     });
   }
 }
-function tear(x, y) {            // paper rips from a cut's end to the nearest edge or hole, if one is close
-  const gx = x / CELL | 0, gy = y / CELL | 0, R = Math.ceil(TEAR / CELL); let bd = TEAR * TEAR + 1, tx = 0, ty = 0;
-  for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-    const cx = gx + dx, cy = gy + dy; if (cx < 0 || cy < 0 || cx >= GW || cy >= GH || paper[cy * GW + cx]) continue;
-    const px = (cx + 0.5) * CELL, py = (cy + 0.5) * CELL, d = (px - x) * (px - x) + (py - y) * (py - y);
-    if (d < bd) { bd = d; tx = px; ty = py; }
-  }
-  if (bd > TEAR * TEAR) return;
-  markCut(x, y, tx, ty); cutDirty = true;
-  const len = Math.sqrt(bd) || 1, n = Math.max(2, Math.round(len / 7)), ux = (tx - x) / len, uy = (ty - y) / len, r = mulberry((x * 31 + y * 17) | 0);
-  const c = slitCtx; c.strokeStyle = NAVY; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y);
-  for (let i = 1; i <= n; i++) { const t = i / n * len, j = i < n ? (r() - 0.5) * 6 : 0; c.lineTo(x + ux * t - uy * j, y + uy * t + ux * j); }
-  c.stroke(); sfx.rip();
-}
-function drawSlit(p, x, y) {
-  const c = slitCtx, l = p.slitLast;
-  if (l) {
-    c.globalCompositeOperation = 'destination-over'; c.strokeStyle = '#c4c4ee'; c.lineWidth = 2.4;
-    c.beginPath(); c.moveTo(l[0] + 1.4, l[1] + 2); c.lineTo(x + 1.4, y + 2); c.stroke();
-    c.globalCompositeOperation = 'source-over'; c.strokeStyle = NAVY; c.lineWidth = 1.5;
-    c.beginPath(); c.moveTo(l[0], l[1]); c.lineTo(x, y); c.stroke();
-  }
-  p.slitLast = [x, y];
-}
 function stepPlayers(dt) {
   const speed = Math.min(SPEED_MAX, SPEED0 + time * SPEED_RAMP);
   for (const p of players) {
@@ -380,7 +348,7 @@ function stepPlayers(dt) {
     const want = !!held(p, 'c');
     if (!want) p.needRelease = false;
     if (p.cutting && (!want || p.meter <= 0)) { p.cutting = false; if (p.meter <= 0) p.needRelease = true; p.last = [[], [], []]; }
-    else if (!p.cutting && want && !p.needRelease && p.meter > 0.2) { p.cutting = true; sfx.hop(); if (p.snip > 0 && p.slitLast) { tear(p.x, p.y); p.slitLast = null; } }
+    else if (!p.cutting && want && !p.needRelease && p.meter > 0.2) { p.cutting = true; sfx.hop(); }
     p.px = p.x; p.py = p.y;
     p.x += Math.cos(p.a) * speed * dt; p.y += Math.sin(p.a) * speed * dt; p.dist += speed * dt;
   }
@@ -399,12 +367,6 @@ function stepPlayers(dt) {
     if (!p.alive) continue;
     if (p.cutting) {
       p.meter = Math.max(0, p.meter - dt);      // in the air: no ink laid, no ink hit
-    } else if (p.snip > 0) {        // carrying scissors: the line becomes a cut until they run out
-      p.meter = Math.min(METER_MAX, p.meter + METER_REGEN * dt);
-      if (!p.slitLast) { p.slitLast = [p.px, p.py]; tear(p.px, p.py); }
-      p.snip -= dt; markCut(p.px, p.py, p.x, p.y); drawSlit(p, p.x, p.y);
-      p.snipT -= dt; if (p.snipT <= 0) { sfx.snip(); p.snipT = 0.17; }
-      if (p.snip <= 0) { p.snip = 0; p.cutEndT = time; tear(p.x, p.y); p.slitLast = null; p.last = [[], [], []]; }
     } else { p.meter = Math.min(METER_MAX, p.meter + METER_REGEN * dt); markInk(p, p.px, p.py, p.x, p.y); drawInk(p, p.x, p.y); }
   }
 }
@@ -559,10 +521,6 @@ function drawHead(p) {
     ctx.fillStyle = PAPER_COL; ctx.beginPath(); ctx.arc(p.x, p.y - 11, 8.6, 0, 7); ctx.fill();
     ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y - 11, 6.4, 0, 7); ctx.fill();
     ctx.strokeStyle = p.color; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(p.x, p.y - 11, 15, -Math.PI / 2 - p.meter / METER_MAX * 3, -Math.PI / 2 + p.meter / METER_MAX * 3); ctx.stroke(); ctx.setLineDash([]);
-  } else if (p.snip > 0) {
-    const open = REDUCED ? 0.6 : 0.5 + 0.5 * Math.sin(clock * 30);
-    drawScissors(ctx, p.x, p.y, p.a, 30, open, PAPER_COL, 5.5); drawScissors(ctx, p.x, p.y, p.a, 30, open, p.color, 2.2);
-    ctx.strokeStyle = p.color; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(p.x, p.y, 25, p.a + Math.PI - p.snip / SNIP_TIME * 2.4, p.a + Math.PI + p.snip / SNIP_TIME * 2.4); ctx.stroke(); ctx.setLineDash([]);
   } else {
     ctx.fillStyle = PAPER_COL; ctx.beginPath(); ctx.arc(p.x, p.y, 6.5, 0, 7); ctx.fill();
     ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 4.6, 0, 7); ctx.fill();
