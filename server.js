@@ -87,6 +87,10 @@ server.on('upgrade', (req, sock, head) => {
   sock.on('error', () => sock.destroy());      // a connection can break at any moment, also before it is anybody
   const key = req.headers['sec-websocket-key'], [route, query] = req.url.split('?'), q = new URLSearchParams(query);
   if (!key || route !== '/ws') { sock.destroy(); return; }
+  // Browsers say which page is connecting. Another website open on someone's computer must not be able to
+  // take a seat, or the big screen: the second host throws out the first.
+  const origin = req.headers.origin;
+  if (origin && origin.replace(/^https?:\/\//, '').toLowerCase() !== (req.headers.host || '').toLowerCase()) { sock.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return; }
   const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
   sock.setNoDelay(true);

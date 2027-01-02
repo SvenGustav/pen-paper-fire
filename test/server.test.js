@@ -160,3 +160,15 @@ test('needs no packages', () => {
   const wanted = [...src.matchAll(/require\('([^']+)'\)/g)].map(m => m[1]);
   for (const name of wanted) assert.ok(require('node:module').isBuiltin(name), name);
 });
+
+// ---------------------------------------------------------------- other websites
+test('only the game\'s own pages may connect', async () => {
+  const from = (origin, hostName) => raw(upgrade('/ws?role=pad&seat=&id=').replace('Host: x', 'Host: ' + hostName + '\r\nOrigin: ' + origin));
+  const h = await host();
+  for (const origin of ['https://evil.example', 'http://192.168.1.5:80', 'null', 'http://192.168.1.5:4747.evil.example']) {
+    assert.match(await from(origin, '192.168.1.5:4747'), /^HTTP\/1\.1 403/, origin);
+  }
+  assert.match(await from('http://192.168.1.5:4747', '192.168.1.5:4747'), /^HTTP\/1\.1 101/);
+  assert.match(await from('http://Game.local:4747', 'game.local:4747'), /^HTTP\/1\.1 101/);
+  assert.equal(h.closed, false);
+});

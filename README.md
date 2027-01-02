@@ -109,4 +109,4 @@ This is a young project. The speed, jump length and pickup timings are first gue
 
 It has been tried mainly in desktop Chromium, with an Android phone as a controller. It has not been tested on iPhone or Safari.
 
-The server is meant for a home network. There is no password: anyone on the same wifi who opens the address can take a seat or open a second game screen.
+The server is meant for a home network. There is no password: anyone on the same wifi who opens the address can take a seat or open a second game screen. Other websites cannot connect to it.
