@@ -65,6 +65,8 @@ Every phone that opens the controller page takes the next free seat. This is how
 Notes:
 
 - If Windows asks about the firewall the first time, allow Node.js on private networks. Otherwise phones cannot reach the computer.
+- A phone that loses its connection gets its own seat back when it returns within a few seconds. After 5 seconds of silence the seat is free for someone else. Its line plays on without steering until then.
+- A thirteenth phone waits, and joins as soon as a seat frees up.
 - Only one game screen at a time can drive the phones. If you open a second tab, the newest one takes over.
 - Sound comes from the computer, not the phones. The browser keeps it silent until you press a key or click on the game once.
 - The port is `4747`. Set `PORT` to change it.
@@ -85,6 +87,7 @@ Plain HTML, canvas and JavaScript, with **no dependencies and no build step**. `
 | `pad.html` | The phone controller |
 | `server.js` | Serves the game and the controller, and relays phone input over WebSocket |
 | `start.bat` | Windows launcher |
+| `test/` | Tests for the server and the rules of the game |
 
 Some details that may be of interest:
 
@@ -92,8 +95,18 @@ Some details that may be of interest:
 - The paper is a grid. When a cut closes off a region, a flood fill finds the smaller piece, and it falls away as its own sheet.
 - All sound is generated with the Web Audio API, from the pen scratch and the fire crackle to the looping tune.
 
+## Tests
+
+```
+node --test
+```
+
+This needs Node 22 or later and nothing else. One half starts the real server and connects to it as game screens, phones and broken clients. The other half runs the real game code with a stand-in for the canvas and checks the rules: ink, edge, jump, fire, scissors, ruler, scoring. How it looks and sounds is not tested.
+
 ## Status
 
 This is a young project. The speed, jump length and pickup timings are first guesses and will want tuning by playing it.
 
 It has been tried mainly in desktop Chromium, with an Android phone as a controller. It has not been tested on iPhone or Safari.
+
+The server is meant for a home network. There is no password: anyone on the same wifi who opens the address can take a seat or open a second game screen. Other websites cannot connect to it.
